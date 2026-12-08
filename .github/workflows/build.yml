@@ -1,0 +1,63 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 生成工程
+        run: |
+          bash scripts/part1.sh
+          bash scripts/part2.sh
+          bash scripts/part3.sh
+          find app/src -type f | sort
+
+      - name: App 图标
+        run: |
+          python3 -c "import PIL" 2>/dev/null || pip install --quiet pillow
+          curl -fsSL -o /tmp/icon.jpg "https://ai-copilot-chilong-prd-bj.vivo.com.cn/visual-agent-prod/prod/sessions/a2a_487afbf2fbfe4660b12f55c61920a5b2_ba7396b25ad7481b8b13088dff7fab3e_12c4257841fa64953b163cb26c37635795b207bccdf783eb861c456d923b00e8/transform_image/2938e7685383426cb0133237037b9115.jpg?Signature=c1jBChkBjfU23BuCXb5SvaQ8Fbc%3D&Expires=1799319783&KSSAccessKeyId=shX0Oe0nBkfp/JaLPCyE"
+          python3 - <<'PY'
+          from PIL import Image
+          import os
+          im = Image.open('/tmp/icon.jpg')
+          if im.mode in ('RGBA', 'LA', 'P'):
+              im = im.convert('RGBA')
+              bg = Image.new('RGB', im.size, im.convert('RGB').getpixel((im.width // 2, 3)))
+              bg.paste(im, (0, 0), im)
+              im = bg
+          else:
+              im = im.convert('RGB')
+          for name, px in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
+              d = 'app/src/main/res/mipmap-' + name
+              os.makedirs(d, exist_ok=True)
+              im.resize((px, px), Image.LANCZOS).save(d + '/ic_launcher.png')
+          print('图标已生成', im.size)
+          PY
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: 构建
+        run: gradle --no-daemon assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lookwidget-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
